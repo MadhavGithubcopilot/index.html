@@ -619,6 +619,77 @@ const ringS=new THREE.Mesh(new THREE.RingGeometry(.95,1,48),new THREE.MeshBasicM
  sign('GREENFIELD HIGH SCHOOL',-10,1.75,-14.17,Math.PI,6.2,.9,'#1d3a5a','#f3f5f7',false);
 })();
 
+/* ---------- modern second storey (exterior massing only), canopy, parking, playground ---------- */
+const upper=new THREE.Group();scene.add(upper);
+(function(){
+ const REND=mat(0xeceae4,.85),GLZ=new THREE.MeshStandardMaterial({color:0x2c4358,roughness:.12,metalness:.6}),ACC=mat(0x1f6f78,.6),ACC2=mat(0xd9822b,.6),ALU=mat(0x9aa3ab,.4,.8),ROOF=mat(0x55595e,.9);
+ const ub=(x1,z1,x2,z2,y1,y2,m)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(x2-x1,y2-y1,z2-z1),m);b.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);b.castShadow=true;b.receiveShadow=true;upper.add(b);return b};
+ const Y0=H,Y1=H+3.4;
+ // blocks: [x1,z1,x2,z2]
+ const blocks=[[-26,-12,56,2],[-26,2,6,12],[26,2,40,12]];
+ for(const [x1,z1,x2,z2] of blocks){
+  ub(x1-.1,z1-.1,x2+.1,z2+.1,Y0-.25,Y0+.05,REND);                       // slab edge
+  ub(x1-.05,z1-.05,x2+.05,z1+.2,Y0,Y1,REND);ub(x1-.05,z2-.2,x2+.05,z2+.05,Y0,Y1,REND);ub(x1-.05,z1,x1+.2,z2,Y0,Y1,REND);ub(x2-.2,z1,x2+.05,z2,Y0,Y1,REND);
+  ub(x1-.15,z1-.15,x2+.15,z2+.15,Y1,Y1+.12,ROOF);                         // roof slab
+  ub(x1-.12,z1-.12,x2+.12,z1+.08,Y1+.12,Y1+.65,REND);ub(x1-.12,z2-.08,x2+.12,z2+.12,Y1+.12,Y1+.65,REND);ub(x1-.12,z1,x1+.08,z2,Y1+.12,Y1+.65,REND);ub(x2-.08,z1,x2+.12,z2,Y1+.12,Y1+.65,REND); // parapet
+  // continuous glazing band with mullions on long faces
+  for(const [zf,s] of [[z1-.02,-1],[z2+.02,1]]){const w=x2-x1;
+   const g=new THREE.Mesh(new THREE.BoxGeometry(w-1,1.5,.04),GLZ);g.position.set((x1+x2)/2,Y0+1.75,zf+s*.01);upper.add(g);
+   for(let x=x1+.5;x<=x2-.5;x+=2.5)ub(x-.04,zf-.05+(s>0?.04:0),x+.04,zf+.05+(s>0?.04:0),Y0+1.0,Y0+2.5,ALU);
+   ub(x1+.5,zf-.1+(s>0?.06:0),x2-.5,zf+.1+(s>0?.06:0),Y0+2.5,Y0+2.58,ALU);ub(x1+.5,zf-.1+(s>0?.06:0),x2-.5,zf+.1+(s>0?.06:0),Y0+.96,Y0+1.02,ALU)}
+ }
+ // coloured accent panels + brise-soleil fins on the south face of the south blocks
+ ub(-26,12.0,-12,12.3,Y0+.2,Y1-.2,ACC);ub(26,12.0,40,12.3,Y0+.2,Y1-.2,ACC2);
+ for(let x=-11.5;x<5.5;x+=.9)ub(x,12.05,x+.08,12.7,Y0+.9,Y0+2.6,ALU);
+ // roof plant
+ [[-20,-9],[-4,-5],[14,-8],[34,-6],[50,-8]].forEach(([x,z])=>{ub(x-1.2,z-.8,x+1.2,z+.8,Y1+.12,Y1+1.0,ALU);ub(x-.9,z-.5,x-.4,z+.5,Y1+1.0,Y1+1.12,mat(0x2a2d31,.5))});
+ for(let x=-24;x<8;x+=2.4)for(let z=-10;z<-2;z+=1.8){const p=ub(x,z,x+2.1,z+1.5,Y1+.15,Y1+.2,mat(0x1d2a44,.25,.5));p.rotation.x=-.25}
+ // lift/stair core
+ ub(-12,-3,-5,2,Y1,Y1+1.2,REND);
+ const sg=new THREE.Mesh(new THREE.BoxGeometry(6.4,.7,.04),GLZ);sg.position.set(-8.5,Y1+.7,2.02);upper.add(sg);
+ // entrance canopy at west door (outside x=-26)
+ ub(-31,-3,-26,3,3.0,3.25,ALU);ub(-31,-3,-30.9,-2.9,0,3.0,ALU);ub(-31,2.9,-30.9,3,0,3.0,ALU);ub(-31,-3.0,-26,-2.9,3.25,3.5,ACC);ub(-31,2.9,-26,3,3.25,3.5,ACC);
+ ub(-30.2,-.1,-26,.1,.02,.03,mat(0xcdc7ba,.9));
+ const SH=Y1+.12;
+ // school name on the roof edge
+ const nm=sign('GREENFIELD HIGH SCHOOL',-10,Y1+1.1,12.2,Math.PI,7,.9,'#1f6f78','#ffffff',false);
+})();
+upper.traverse(o=>{});
+
+// parking lot (south-west) with cars
+(function(){
+ const pk=canvasTex(512,512,(g,w,h)=>{g.fillStyle='#4a4d52';g.fillRect(0,0,w,h);for(let i=0;i<2500;i++){g.fillStyle=`rgba(${90+Math.random()*60|0},${90+Math.random()*60|0},${90+Math.random()*60|0},.1)`;g.fillRect(Math.random()*w,Math.random()*h,2,2)}g.fillStyle='#e9e6d6';for(let x=20;x<=w-20;x+=64){g.fillRect(x,40,4,150);g.fillRect(x,322,4,150)}});
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(20,20),new THREE.MeshStandardMaterial({map:pk,roughness:.92}));m.rotation.x=-Math.PI/2;m.position.set(-17,.012,25);m.receiveShadow=true;world.add(m);
+ const cols=[0x8a1f1f,0xd9d9d6,0x1f2f4a,0x3a3d41,0xb9bec4,0x2e5a3a];
+ const car=(x,z,c,ry)=>{const g=new THREE.Group(),bm=mat(c,.35,.5),gl=new THREE.MeshStandardMaterial({color:0x1b2630,roughness:.1,metalness:.5});
+  const b=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.2),bm);b.position.y=.55;const t=new THREE.Mesh(new THREE.BoxGeometry(1.6,.55,2.3),gl);t.position.set(0,1.1,-.1);
+  g.add(b,t);for(const[sx,sz]of[[-.9,1.3],[.9,1.3],[-.9,-1.3],[.9,-1.3]]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.32,.32,.22,12),mat(0x111111,.9));w.rotation.z=Math.PI/2;w.position.set(sx,.32,sz);g.add(w)}
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true});g.position.set(x,0,z);g.rotation.y=ry;world.add(g)};
+ let i=0;for(let x=-25.2;x<-8;x+=2){if(Math.random()<.7)car(x+.2,19.4,cols[i++%6],0);if(Math.random()<.6)car(x+.2,30.4,cols[i++%6],Math.PI)}
+ for(const x of[-27,-7])box(x-.1,13,x+.1,36,0,.1,mat(0x9a9a94,.9),false,false);
+})();
+
+// playground (south of courtyard)
+(function(){
+ const rub=new THREE.Mesh(new THREE.PlaneGeometry(26,10),new THREE.MeshStandardMaterial({color:0x9a3f33,roughness:.95}));rub.rotation.x=-Math.PI/2;rub.position.set(20,.012,18);rub.receiveShadow=true;world.add(rub);
+ const gr=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.MeshStandardMaterial({color:0x2f6a4e,roughness:.95}));gr.rotation.x=-Math.PI/2;gr.position.set(12,.014,18);world.add(gr);
+ const Y=mat(0xe0b020,.5,.2),R=mat(0xc23a2a,.5,.2),Bm=mat(0x2e68b0,.5,.2),S=mat(0xaab2ba,.4,.8);
+ // swing set
+ for(const s of[-1,1]){const l=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,2.4,8),S);l.position.set(24+s*1.8,1.2,18);l.rotation.z=-s*.12;world.add(l)}
+ const bar=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,3.8,8),S);bar.rotation.z=Math.PI/2;bar.position.set(24,2.38,18);world.add(bar);
+ for(const dx of[-.7,.7]){box(24+dx-.02,17.99,24+dx+.02,18.01,1.1,2.35,S,false,false);box(24+dx-.22,17.8,24+dx+.22,18.2,.5,.55,Bm,false,false)}
+ walls.push({x1:22,z1:17.5,x2:26,z2:18.5});
+ // slide + climbing frame
+ box(15,16,17,18,.0,.1,R,false,false);box(14.9,16,15.1,18,1.6,1.65,Y,false,false);for(const[x,z]of[[14.9,16],[15,18],[17,16],[17,18]])box(x-.05,z-.05,x+.05,z+.05,0,2.0,Y,false,false);
+ box(15,15.9,17,18.1,1.8,1.86,R,false,false);const sl=box(17.1,16.7,17.9,17.3,.08,1.0,Bm,false,false);sl.rotation.z=-.5;
+ walls.push({x1:14.8,z1:15.8,x2:17.2,z2:18.2});
+ // basketball hoop
+ box(30.95,20.9,31.05,21.1,0,3.4,S,false);box(30.5,20.6,31.5,20.7,2.9,3.9,mat(0xf4f6f8,.3),false);
+ // hopscotch + low fence
+ for(let x=8;x<=33;x+=1.0)box(x-.02,13.9,x+.02,14.0,0,.9,S,false,false);
+ for(const x of[10,28])box(x-.5,21.6,x+.5,22.1,0,.45,mat(0x7a5a38,.8),false);
+})();
+
 function bakeStatic(root){
  try{root.updateMatrixWorld(true);const groups=new Map();
   root.traverse(o=>{if(!o.isMesh||Array.isArray(o.material))return;let p=o;while(p&&p!==root){if(p.userData&&p.userData.keep)return;p=p.parent}
@@ -633,7 +704,7 @@ function bakeStatic(root){
    catch(err){after+=e.meshes.length;console.warn('bake group skipped',err)}}
   console.info('Scene baked:',before,'meshes ->',after,'draw calls')}
  catch(err){console.warn('bake failed, running unbaked',err)}}
-bakeStatic(world);bakeStatic(ceilings);
+bakeStatic(world);bakeStatic(ceilings);try{bakeStatic(upper)}catch(e){}
 
 /* ---------- navigation graph + A* ---------- */
 const nodes=[];const nid={};
@@ -870,7 +941,7 @@ function updateCamera(dt){
  const k=1-Math.exp(-dt*(view.trans>0?3.2:(camMode==='fpv'?30:(camMode==='free'?40:9))));
  camera.position.lerp(tPos,k);camera.quaternion.slerp(dummy.quaternion,k);
  camera.fov+=(tFov-camera.fov)*k;camera.updateProjectionMatrix();
- ceilings.visible=camera.position.y<H-.15&&camMode!=='top';
+ ceilings.visible=camera.position.y<H-.15&&camMode!=='top';upper.visible=camMode!=='top'&&camMode!=='fpv';
 }
 /* ---------- input ---------- */
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.target.tagName==='BUTTON')e.target.blur();const k=e.key.toLowerCase();
