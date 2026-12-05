@@ -52,6 +52,8 @@
   #robotSpeech { position: absolute; right: 12px; bottom: 12px; max-width: 320px; background: rgba(34,38,43,.94); border: 1px solid var(--border); border-left: 4px solid var(--orange); padding: 10px 12px; border-radius: 6px; font-size: 12px; display: none; color: #fff; }
   #robotSpeech strong { color: var(--orange); }
   #errorBanner { display: none; position: absolute; top: 50px; left: 12px; right: 12px; background: #7a1f18; color: #fff; padding: 10px 12px; border-radius: 6px; font-size: 12px; font-family: Consolas, monospace; z-index: 5; }
+  select, input[type=text] { width: 100%; background: #24282d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font-size: 12px; margin-bottom: 8px; }
+  #brainOut { background: #24282d; border: 1px solid #3f464e; border-radius: 6px; padding: 8px; font-size: 11px; line-height: 1.5; min-height: 54px; color: #9ec9e8; }
   .credit { text-align: center; color: var(--muted); font-size: 11px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; }
 </style>
 </head>
@@ -90,6 +92,17 @@
         <button id="helpBtn" class="full">Trigger help request</button>
         <button id="zoneBtn" class="full">Trigger restricted-zone alert</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>AI brain (agentic, simulated)</h2>
+      <select id="brainMode">
+        <option value="rules">Rule brain (built-in, no AI model)</option>
+        <option value="llm">LLM brain (needs your local server)</option>
+      </select>
+      <input type="text" id="brainUrl" value="http://localhost:8787/decide" />
+      <div class="controls"><button id="brainBtn" class="full">Think now</button></div>
+      <div id="brainOut">Brain idle. Start the patrol, then it decides every few seconds.</div>
     </div>
 
     <div class="card">
@@ -378,6 +391,8 @@ people.forEach(function (p) {
   p.model.position.set(p.x, 0, p.z);
   scene.add(p.model);
 });
+var NAMES = ["Aarav (student)", "Meera (student)", "Mr. Sharma (teacher)", "Mr. Rao (visitor)"];
+people.forEach(function (p, i) { p.name = NAMES[i]; });
 var startPositions = people.map(function (p) { return { x: p.x, z: p.z }; });
 
 // Robot
@@ -426,7 +441,7 @@ var waypoints = [
 
 var rs = {
   running: false, wp: 1, speed: 1.9, turn: 2.2, battery: 100,
-  avoidTimer: 0, avoidSide: 1, avoidCooldown: 0,
+  avoidTimer: 0, avoidSide: 1, avoidCooldown: 0, hold: 0,
   helpTarget: null, helpState: "none", helpTimer: 0
 };
 
@@ -507,12 +522,12 @@ function inDetectionRange(pos) {
 
 // Actions
 function resetSimulation() {
-  rs.running = false; rs.wp = 1; rs.battery = 100; rs.avoidTimer = 0; rs.avoidCooldown = 0;
+  rs.running = false; rs.hold = 0; rs.wp = 1; rs.battery = 100; rs.avoidTimer = 0; rs.avoidCooldown = 0;
   rs.helpTarget = null; rs.helpState = "none"; rs.helpTimer = 0;
   robot.position.copy(waypoints[0]);
   robot.rotation.y = Math.PI;
   people.forEach(function (p, i) {
-    p.helpRequested = false; p.helpTimer = 0; p.inZone = false;
+    p.helpRequested = false; p.helpTimer = 0; p.inZone = false; p.complying = false;
     p.model.userData.raisedHand = false; p.model.userData.raise = 0;
     p.model.position.set(startPositions[i].x, 0, startPositions[i].z);
   });
@@ -611,7 +626,15 @@ function updateRobot(dt) {
       logEvent("Robot reached the person. Assistance response simulated.", "ok");
       addAlert("Assistance response", "Robot at requested location", "safe", 5000);
       speak("I am here. A staff call has been simulated.");
+    } else if (rs.helpState === "responding" && !rs.helpTarget.helpRequested) {
+      rs.helpTimer += dt;
+      if (rs.helpTimer > 6) {
+        rs.helpTarget = null; rs.helpState = "none";
+        logEvent("Assistance finished. Patrol resumes.", "ok");
+      }
     }
+  } else if (rs.running && rs.hold > 0) {
+    rs.hold -= dt;
   } else if (rs.running) {
     var target = waypoints[rs.wp];
     rs.avoidCooldown = Math.max(0, rs.avoidCooldown - dt);
@@ -664,7 +687,7 @@ function updatePeople(dt) {
     u.raise += ((u.raisedHand ? 1 : 0) - u.raise) * Math.min(1, dt * 6);
 
     var robotDist = Math.hypot(m.position.x - robot.position.x, m.position.z - robot.position.z);
-    var walking = rs.running && !p.helpRequested && robotDist > 1.8;
+    var walking = rs.running && !p.helpRequested && (robotDist > 1.8 || p.complying);
     if (walking) {
       var d = Math.hypot(p.tx - m.position.x, p.tz - m.position.z);
       if (d < 0.3) {
@@ -693,7 +716,7 @@ function updatePeople(dt) {
       addAlert("Restricted zone", p.role + " inside marked area", "danger", 8000);
       speak("Restricted zone. Please leave the marked area.");
     } else if (!inside && p.inZone) {
-      p.inZone = false;
+      p.inZone = false; p.complying = false;
       logEvent("Restricted zone cleared.", "ok");
     }
   });
@@ -720,12 +743,120 @@ function updateCamera() {
   orbit.update();
 }
 
+
+/* ============ AI BRAIN (agentic layer) ============
+   The brain never drives the wheels. Every few seconds it gets a text/JSON
+   observation of the simulation and answers with TOOL CALLS. The simulator
+   validates and executes them. Two brains:
+   - "rules": simple built-in logic (NOT an AI model)
+   - "llm":   your own local server (server.js) that calls a real LLM.
+   Everything here is a SIMULATION. */
+var brain = { mode: "rules", busy: false, timer: 0, interval: 3, memory: [] };
+var brainOut = document.getElementById("brainOut");
+function brainShow(txt) { brainOut.textContent = txt; }
+
+function observe() {
+  var rp = robot.position;
+  return {
+    simulated: true,
+    robot: { x: +rp.x.toFixed(1), z: +rp.z.toFixed(1), battery_pct: Math.round(rs.battery),
+             patrolling: rs.running, holding: rs.hold > 0, assist_state: rs.helpState,
+             assisting: rs.helpTarget ? rs.helpTarget.name : null },
+    people: people.map(function (p, i) {
+      var q = p.model.position;
+      return { id: i, name: p.name, role: p.role, distance_m: +Math.hypot(q.x - rp.x, q.z - rp.z).toFixed(1),
+               hand_raised: !!p.helpRequested, in_restricted_zone: !!p.inZone };
+    }),
+    obstacles_within_4m: obstacles.filter(function (o) { return o.mesh.position.distanceTo(rp) < 4; }).length,
+    recent_memory: brain.memory.slice(-5)
+  };
+}
+
+var TOOLS = {
+  go_to_person: function (a) {
+    var p = people[a.person_id]; if (!p) return "no such person";
+    if (rs.helpTarget === p) return "already going";
+    rs.helpTarget = p; rs.helpState = "approaching"; rs.helpTimer = 0;
+    return "heading to " + p.name;
+  },
+  ask_to_leave_zone: function (a) {
+    var p = people[a.person_id]; if (!p) return "no such person";
+    speak("Please leave the marked area, " + p.name + ".");
+    p.tx = zone.minX - 2.5; p.tz = zoneCz; p.complying = true;
+    return p.name + " asked to leave (simulated compliance)";
+  },
+  speak: function (a) { speak(String(a.text || "").slice(0, 160)); return "spoken"; },
+  raise_alert: function (a) {
+    var lvl = a.level === "danger" ? "danger" : a.level === "warning" ? "warning" : "safe";
+    addAlert(String(a.title || "Alert").slice(0, 40), String(a.detail || "").slice(0, 80), lvl, 8000);
+    return "alert raised";
+  },
+  hold_position: function (a) { rs.hold = Math.max(0, Math.min(15, +a.seconds || 3)); return "holding " + rs.hold + "s"; },
+  resume_patrol: function () { rs.helpTarget = null; rs.helpState = "none"; rs.hold = 0; return "patrol resumed"; },
+  log_note: function (a) { var t = String(a.text || "").slice(0, 120); brain.memory.push(t); return "noted"; }
+};
+
+function rulesDecide(obs) {
+  var acts = [], thought = "No action needed.";
+  var zoneP = obs.people.filter(function (p) { return p.in_restricted_zone; })[0];
+  var handP = obs.people.filter(function (p) { return p.hand_raised; })[0];
+  if (zoneP) {
+    thought = zoneP.name + " is inside the restricted zone: warn first, then escort.";
+    acts.push({ tool: "raise_alert", args: { title: "Restricted zone", detail: zoneP.name, level: "danger" } });
+    acts.push({ tool: "go_to_person", args: { person_id: zoneP.id } });
+    acts.push({ tool: "ask_to_leave_zone", args: { person_id: zoneP.id } });
+  } else if (handP) {
+    thought = handP.name + " raised a hand: assisting.";
+    acts.push({ tool: "go_to_person", args: { person_id: handP.id } });
+  } else if (obs.robot.battery_pct < 20) {
+    thought = "Battery low: slowing down to save power.";
+    acts.push({ tool: "hold_position", args: { seconds: 4 } });
+  }
+  return Promise.resolve({ thought: thought, actions: acts, source: "rule brain" });
+}
+
+function llmDecide(obs) {
+  var url = document.getElementById("brainUrl").value.trim();
+  return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obs) })
+    .then(function (r) { if (!r.ok) throw new Error("server " + r.status); return r.json(); })
+    .then(function (j) { j.source = "LLM via local server"; return j; });
+}
+
+function runActions(res) {
+  var acts = (res.actions || []).slice(0, 4), done = [];
+  acts.forEach(function (a) {
+    if (!a || !TOOLS[a.tool]) { done.push("ignored unknown tool"); return; }
+    try { done.push(a.tool + " -> " + TOOLS[a.tool](a.args || {})); } catch (e) { done.push(a.tool + " failed"); }
+  });
+  var msg = "[" + res.source + "] " + (res.thought || "") + (done.length ? "\n• " + done.join("\n• ") : "\n(no actions)");
+  brainShow(msg);
+  if (done.length) logEvent("AI brain (" + res.source + "): " + (res.thought || "").slice(0, 90), "info");
+}
+
+function runBrain() {
+  if (brain.busy) return;
+  brain.busy = true;
+  var obs = observe();
+  var p = brain.mode === "llm" ? llmDecide(obs).catch(function (e) {
+    brainShow("LLM server not reachable (" + e.message + "). Using rule brain instead.\nStart server.js, see README.");
+    return rulesDecide(obs);
+  }) : rulesDecide(obs);
+  p.then(runActions).then(function () { brain.busy = false; }, function () { brain.busy = false; });
+}
+document.getElementById("brainMode").addEventListener("change", function (e) {
+  brain.mode = e.target.value;
+  logEvent("Brain mode: " + (brain.mode === "llm" ? "LLM (local server)" : "rule brain"), "warning");
+});
+document.getElementById("brainBtn").addEventListener("click", runBrain);
+
 var frame = 0;
 function animate() {
   requestAnimationFrame(animate);
   var dt = Math.min(0.05, CLOCK.getDelta());
   updateRobot(dt);
   updatePeople(dt);
+  brain.timer += dt;
+  if (brain.timer >= brain.interval) { brain.timer = 0; if (rs.running || rs.helpState !== "none") runBrain(); }
   updateCamera();
   if ((frame++ % 6) === 0) updateDashboard();
   renderer.render(scene, camera);
